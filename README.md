@@ -1,0 +1,2 @@
+# Robot Car
+ runs on an ESP32 microcontroller and controls a differential-drive robot with a  4-DOF robotic arm. The robot can operate in two top-level modes: Manual Control (driven  remotely via ESP-NOW wireless) and Autonomous Navigation (obstacle avoidance using  three distance sensors). A second button on the remote switches the robot between driving  the wheels and controlling the robotic arm. 
