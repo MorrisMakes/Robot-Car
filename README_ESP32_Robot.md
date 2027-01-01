@@ -14,15 +14,17 @@ Joystick inputs are transmitted wirelessly from a handheld controller to the car
 
 ### Autonomous Navigation Mode
 
+With waypoints in `include/route.h`, this mode drives a GPS route and avoids obstacles on the way. See [README.md](README.md). Without waypoints it works as described here.
+
 The car navigates entirely on its own using three distance sensors — one at the front and one on each side. It continuously reads all three sensors from a dedicated background thread and uses the results to make driving decisions in real time.
 
 The autonomous mode runs a three-state machine:
 
-- **Moving Forward** — the car drives forward at a fixed speed. If either side TOF sensor detects an object within 100 mm, the car steers gently away from it to stay clear. If the front ultrasonic sensor detects an obstacle within 20 mm, the car stops and moves to the Reversing state.
+- **Moving Forward** — the car drives forward at a fixed speed. If either side TOF sensor detects an object within 200 mm, the car turns away from it in place. If the front ultrasonic sensor detects an obstacle within 30 cm, the car stops and moves to the Reversing state.
 
 - **Reversing** — the car backs up for 900 ms to create clearance from the obstacle.
 
-- **Turning** — the car compares the left and right TOF sensor readings and spins in place toward whichever side has more free space, until the front is clear again. It then returns to Moving Forward.
+- **Turning** — the car compares the left and right TOF sensor readings and spins in place for 300 ms toward whichever side has more free space. It then returns to Moving Forward.
 
 ### Arm Control Mode
 
@@ -36,7 +38,7 @@ Three sensors work together to give the car awareness of its surroundings.
 
 ### HC-SR04 Ultrasonic Sensor (Front)
 
-The HC-SR04 is mounted at the front of the car and handles forward obstacle detection. It works by sending a short 10 microsecond pulse on the TRIG pin, which causes the sensor to emit an ultrasonic burst. The time taken for the echo to return is measured on the ECHO pin, and the firmware converts that time to a distance in millimetres. If the measured distance falls to 20 mm or less, the car treats this as an imminent collision and triggers the reverse and turn sequence.
+The HC-SR04 is mounted at the front of the car and handles forward obstacle detection. It works by sending a short 10 microsecond pulse on the TRIG pin, which causes the sensor to emit an ultrasonic burst. The time taken for the echo to return is measured on the ECHO pin, and the firmware converts that time to a distance in centimetres. If the measured distance falls to 30 cm or less, the car treats this as an imminent collision and triggers the reverse and turn sequence.
 
 | Pin | ESP32 GPIO |
 | --- | --- |
@@ -45,7 +47,7 @@ The HC-SR04 is mounted at the front of the car and handles forward obstacle dete
 
 ### VL53L0X Time-of-Flight Sensors (Left and Right)
 
-Two VL53L0X sensors are mounted on the left and right sides of the car. Unlike the ultrasonic sensor, these use infrared laser pulses and measure the time taken for light to return — a technique called time-of-flight. This gives faster and more precise readings than ultrasound, making them well suited to detecting close side obstacles while the car is moving. Each sensor is read independently. If either side reading falls below 100 mm, the car steers away from that side to avoid clipping an obstacle. The right and left readings are also compared during the Turning state to decide which direction to spin.
+Two VL53L0X sensors are mounted on the left and right sides of the car. Unlike the ultrasonic sensor, these use infrared laser pulses and measure the time taken for light to return — a technique called time-of-flight. This gives faster and more precise readings than ultrasound, making them well suited to detecting close side obstacles while the car is moving. Each sensor is read independently. If either side reading falls to 200 mm or less, the car turns away from that side to avoid clipping an obstacle. The right and left readings are also compared during the Turning state to decide which direction to spin.
 
 Both VL53L0X sensors share the same default I2C address (0x29), which would normally make it impossible to use two on the same I2C bus. This is solved using the TCA9548A multiplexer described below.
 
@@ -82,19 +84,19 @@ The TCA9548A sits between the ESP32 and the two VL53L0X sensors on the I2C bus. 
 
 - Wireless protocol: ESP-NOW (peer-to-peer, no router required)
 - Motor control: ESP32 LEDC PWM at 5 kHz, 8-bit resolution
-- Speed smoothing: Exponential filter (factor 0.3) on incoming motor commands
-- Sensor reading: Dedicated background thread running every 200 ms, mutex-protected so sensor I/O never blocks the control loop
-- Safety: Motors stop automatically after 1000 ms with no wireless signal received
+- Speed smoothing: Exponential filter (factor 0.8) on incoming motor commands
+- Sensor reading: Dedicated background task that reads the sensors continuously, so sensor I/O never blocks the control loop
+- Safety: Motors stop automatically after 1000 ms with no wireless signal received, also in autonomous mode
 
 ### Autonomous Navigation Thresholds
 
-| Constant | Value | Description |
+| Setting in `obstacle_avoider.h` | Value | Description |
 | --- | --- | --- |
-| OBSTACLE_THRESHOLD_CENTER | 20 mm | Front distance that triggers stop and reverse |
-| OBSTACLE_THRESHOLD_TOF | 100 mm | Side distance that triggers steering correction |
-| AUTONOMOUS_SPEED | 150 PWM | Normal forward and reverse speed (out of 255) |
-| TURNING_SPEED | 250 PWM | In-place turning speed |
-| REVERSE_DURATION | 900 ms | How long the car reverses before turning |
+| frontCm | 30 cm | Front distance that triggers stop and reverse |
+| sideMm | 200 mm | Side distance that triggers steering correction |
+| driveDuty | 100 PWM | Normal forward and reverse speed (out of 255) |
+| turnDuty | 150 PWM | In-place turning speed |
+| reverseMs | 900 ms | How long the car reverses before turning |
 
 ---
 
@@ -109,7 +111,9 @@ The TCA9548A sits between the ESP32 and the two VL53L0X sensors on the I2C bus. 
 | Arm — Elbow servo | GPIO 18 |
 | Arm — Gripper servo | GPIO 19 |
 | Ultrasonic TRIG / ECHO | GPIO 4 / 5 |
-| I2C SDA / SCL | GPIO 21 / 22 |
+| I2C SDA / SCL (distance sensors) | GPIO 21 / 22 |
+| GPS: NEO-6M TX / RX | GPIO 27 / 23 |
+| Compass: BNO055 SDA / SCL | GPIO 13 / 14 |
 
 ---
 
@@ -122,7 +126,7 @@ The TCA9548A sits between the ESP32 and the two VL53L0X sensors on the I2C bus. 
 | Wire.h | I2C for distance sensors and multiplexer |
 | ESP32Servo | Servo motor control |
 | VL53L0X (Pololu) | Time-of-flight sensor driver |
-| std::thread / std::mutex | Background sensor thread |
+| rover_nav (in `lib/`) | GPS route, obstacle avoidance and driving decisions |
 
 ---
 
