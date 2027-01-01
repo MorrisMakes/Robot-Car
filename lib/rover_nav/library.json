@@ -1,0 +1,1 @@
+{ "name": "rover_nav", "version": "0.1.0", "description": "GPS waypoint navigation and driving decisions. No Arduino code, so it can be tested on a PC", "frameworks": "*", "platforms": "*" }
